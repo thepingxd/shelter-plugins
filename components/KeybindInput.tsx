@@ -1,4 +1,5 @@
 import { css, classes } from './KeybindInput.tsx.scss'
+import { mouseButtonToKeyStruct } from './keybindEvents.js'
 
 const {
   solid: {
@@ -32,23 +33,13 @@ export function KeybindInput(props: Props) {
   const [keybind, setKeybind] = createSignal<KeyStruct[]>(props.initialKeybind || [])
   const [keysPressed, setKeysPressed] = createSignal<KeyStruct[]>([])
 
-  onCleanup(() => {
-    window.removeEventListener('keydown', keyDown)
-    window.removeEventListener('keyup', keyUp)
-  })
-
-  const keyDown = (e) => {
-    const keycode = {
-      name: e.key,
-      code: e.code,
-    }
-
+  const pressKey = (keycode: KeyStruct) => {
     setKeysPressed([...keysPressed(), keycode])
 
     if (keycode.name.length === 1) {
       keycode.name = keycode.name.toUpperCase()
     }
-    
+
     // clear keybind if its a new keybind
     if (keysPressed().length === 1) {
       setKeybind([keycode])
@@ -61,7 +52,7 @@ export function KeybindInput(props: Props) {
     }
 
     // if ctrl, alt, or shift, add it to the front of the keybind
-    switch (e.key) {
+    switch (keycode.name) {
     case 'Control':
     case 'Alt':
     case 'Shift':
@@ -73,20 +64,79 @@ export function KeybindInput(props: Props) {
     }
   }
 
-  const keyUp = (e) => {
-    const keycode = {
+  const releaseKey = (code: string) => {
+    setKeysPressed(keysPressed().filter((k) => k.code !== code))
+  }
+
+  const keyDown = (e: KeyboardEvent) => {
+    pressKey({
       name: e.key,
       code: e.code,
-    }
-
-    setKeysPressed(keysPressed().filter((k) => k.code !== keycode.code))
+    })
   }
+
+  const keyUp = (e: KeyboardEvent) => {
+    releaseKey(e.code)
+  }
+
+  const isStopRecordingClick = (e: MouseEvent) => {
+    return e.button === 0 &&
+      e.target instanceof Element &&
+      e.target.closest(`.${classes.keybindButton}`)
+  }
+
+  const mouseDown = (e: MouseEvent) => {
+    if (isStopRecordingClick(e)) return
+
+    const keycode = mouseButtonToKeyStruct(e.button)
+    if (!keycode) return
+
+    e.preventDefault()
+    e.stopPropagation()
+    pressKey(keycode)
+  }
+
+  const mouseUp = (e: MouseEvent) => {
+    if (isStopRecordingClick(e)) return
+
+    const keycode = mouseButtonToKeyStruct(e.button)
+    if (!keycode) return
+
+    e.preventDefault()
+    e.stopPropagation()
+    releaseKey(keycode.code)
+  }
+
+  const preventMouseDefault = (e: MouseEvent) => {
+    if (isStopRecordingClick(e)) return
+
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
+  const removeRecordingListeners = () => {
+    window.removeEventListener('keydown', keyDown)
+    window.removeEventListener('keyup', keyUp)
+    window.removeEventListener('mousedown', mouseDown, true)
+    window.removeEventListener('mouseup', mouseUp, true)
+    window.removeEventListener('auxclick', preventMouseDefault, true)
+    window.removeEventListener('contextmenu', preventMouseDefault, true)
+  }
+
+  const addRecordingListeners = () => {
+    window.addEventListener('keydown', keyDown)
+    window.addEventListener('keyup', keyUp)
+    window.addEventListener('mousedown', mouseDown, true)
+    window.addEventListener('mouseup', mouseUp, true)
+    window.addEventListener('auxclick', preventMouseDefault, true)
+    window.addEventListener('contextmenu', preventMouseDefault, true)
+  }
+
+  onCleanup(removeRecordingListeners)
 
   const setRecordingState = () => {
     if (recording()) {
-      // Remove all event listeners
-      window.removeEventListener('keydown', keyDown)
-      window.removeEventListener('keyup', keyUp)
+      removeRecordingListeners()
 
       // Set the keybind
       props.onKeybindChange(keybind())
@@ -100,8 +150,7 @@ export function KeybindInput(props: Props) {
     setKeybind([])
 
     // Create event listeners to set the keybind based on what is being held down
-    window.addEventListener('keydown', keyDown)
-    window.addEventListener('keyup', keyUp)
+    addRecordingListeners()
 
     setRecording(true)
   }

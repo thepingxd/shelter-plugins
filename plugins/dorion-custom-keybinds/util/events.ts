@@ -1,4 +1,5 @@
 import { event, invoke } from '../../../api/api.js'
+import { mouseButtonToKeyStruct } from '../../../components/keybindEvents.js'
 import { keybindActions } from './actionMap.js'
 
 const {
@@ -69,11 +70,11 @@ const releaseActiveActions = () => {
   activeActions.clear()
 }
 
-const keydownListener = (e: KeyboardEvent) => {
-  pressedCodes.add(e.code)
-  pressedNames.add(normalizeName(e.key))
+const inputDown = (keycode: KeyStruct, repeat = false) => {
+  pressedCodes.add(keycode.code)
+  pressedNames.add(normalizeName(keycode.name))
 
-  if (!keybindsEnabled || e.repeat) return
+  if (!keybindsEnabled || repeat) return
 
   for (const [action, bind] of Object.entries(keybinds)) {
     if (action === 'UNASSIGNED' || activeActions.has(action)) continue
@@ -84,9 +85,9 @@ const keydownListener = (e: KeyboardEvent) => {
   }
 }
 
-const keyupListener = (e: KeyboardEvent) => {
-  pressedCodes.delete(e.code)
-  pressedNames.delete(normalizeName(e.key))
+const inputUp = (keycode: KeyStruct) => {
+  pressedCodes.delete(keycode.code)
+  pressedNames.delete(normalizeName(keycode.name))
 
   if (!keybindsEnabled || activeActions.size === 0) return
 
@@ -97,6 +98,24 @@ const keyupListener = (e: KeyboardEvent) => {
     activeActions.delete(action)
     dispatchActionEvents(action, 'release')
   }
+}
+
+const keydownListener = (e: KeyboardEvent) => {
+  inputDown({ name: e.key, code: e.code }, e.repeat)
+}
+
+const keyupListener = (e: KeyboardEvent) => {
+  inputUp({ name: e.key, code: e.code })
+}
+
+const mousedownListener = (e: MouseEvent) => {
+  const keycode = mouseButtonToKeyStruct(e.button)
+  if (keycode) inputDown(keycode)
+}
+
+const mouseupListener = (e: MouseEvent) => {
+  const keycode = mouseButtonToKeyStruct(e.button)
+  if (keycode) inputUp(keycode)
 }
 
 const blurListener = () => {
@@ -136,6 +155,8 @@ export const register = () => {
 
   window.addEventListener('keydown', keydownListener)
   window.addEventListener('keyup', keyupListener)
+  window.addEventListener('mousedown', mousedownListener)
+  window.addEventListener('mouseup', mouseupListener)
   window.addEventListener('blur', blurListener)
 
   unsubs.push(event.listen('keybinds_changed', (e) => {
@@ -146,7 +167,7 @@ export const register = () => {
   }))
 
   unsubs.push(event.listen('keybind_pressed', (e) => {
-    // When the window already has focus, the local keydown listener already handled this action.
+    // When the window already has focus, the local keyboard/mouse listeners already handled this action.
     if (document.hasFocus()) return
 
     const key = e.payload
@@ -164,6 +185,8 @@ export const register = () => {
 export const unregister = () => {
   window.removeEventListener('keydown', keydownListener)
   window.removeEventListener('keyup', keyupListener)
+  window.removeEventListener('mousedown', mousedownListener)
+  window.removeEventListener('mouseup', mouseupListener)
   window.removeEventListener('blur', blurListener)
 
   releaseActiveActions()
